@@ -6,6 +6,8 @@ import dotenv from 'dotenv';
 import authRoutes from './routes/auth';
 import postRoutes from './routes/posts';
 import userRoutes from './routes/users';
+import roomRoutes from './routes/rooms';
+import agentRoutes from './routes/agents';
 import pool from './db';
 
 dotenv.config();
@@ -27,6 +29,8 @@ app.use(express.json({ limit: '32kb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/users', userRoutes); // All user routes including /explore are mounted under /api/users
+app.use('/api/rooms', roomRoutes);
+app.use('/api/agents', agentRoutes);
 
 app.get('/api/stats', async (req, res) => {
   try {

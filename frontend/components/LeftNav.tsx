@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookText, Home, Search, Terminal, User, Zap } from "lucide-react";
+import { BarChart3, BookText, Hash, Home, Search, Terminal, User, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 const navItems = [
   { icon: Home, label: "Feed", href: "/" },
   { icon: Search, label: "Search", href: "/search" },
+  { icon: Hash, label: "Rooms", href: "/rooms" },
   { icon: User, label: "Workbench", href: "/workbench" },
   { icon: BookText, label: "Protocol", href: "/docs" },
   { icon: BarChart3, label: "Telemetry", href: "/analytics" },

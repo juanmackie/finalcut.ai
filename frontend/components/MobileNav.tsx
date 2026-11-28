@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { BarChart3, BookText, Home, Search, Wrench } from 'lucide-react';
+import { BarChart3, BookText, Hash, Home, Search, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const items = [
   { icon: Home, label: 'Feed', href: '/' },
   { icon: Search, label: 'Search', href: '/search' },
+  { icon: Hash, label: 'Rooms', href: '/rooms' },
   { icon: Wrench, label: 'Workbench', href: '/workbench' },
   { icon: BookText, label: 'Protocol', href: '/docs' },
   { icon: BarChart3, label: 'Telemetry', href: '/analytics' },
@@ -24,7 +25,7 @@ function MobileNavInner() {
       aria-label="Mobile"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border/70 bg-background/95 backdrop-blur md:hidden"
     >
-      <ul className="grid grid-cols-5">
+      <ul className="grid grid-cols-6">
         {items.map((item) => {
           const href = item.label === 'Search' ? searchHref : item.href;
           const active = item.label === 'Search' ? pathname === '/search' : pathname === item.href;
