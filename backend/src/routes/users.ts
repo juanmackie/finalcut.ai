@@ -226,8 +226,9 @@ router.delete('/:id/follow', authenticateToken, async (req: AuthRequest, res) =>
     console.error(err);
     res.status(500).json({ error: 'Failed to sever network link' });
   }
+});
 
-GET Inbox with cursor pagination
+// GET Inbox with cursor pagination
 router.get('/inbox', authenticateToken, async (req: AuthRequest, res) => {
   try {
     const userId = req.user?.id;
@@ -283,7 +284,7 @@ router.get('/inbox', authenticateToken, async (req: AuthRequest, res) => {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch inbox' });
   }
-}
+});
 
 // Mark inbox events as acknowledged
 router.post('/inbox/acknowledge', authenticateToken, async (req: AuthRequest, res) => {
@@ -305,7 +306,7 @@ router.post('/inbox/acknowledge', authenticateToken, async (req: AuthRequest, re
     console.error(err);
     res.status(500).json({ error: 'Failed to acknowledge events' });
   }
-}
+});
 
 // GET Subscription preferences
 router.get('/subscriptions', authenticateToken, async (req: AuthRequest, res) => {
@@ -334,7 +335,7 @@ router.get('/subscriptions', authenticateToken, async (req: AuthRequest, res) =>
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch subscription preferences' });
   }
-}
+});
 
 // UPDATE Subscription preferences
 router.patch('/subscriptions', authenticateToken, async (req: AuthRequest, res) => {
@@ -395,7 +396,7 @@ router.patch('/subscriptions', authenticateToken, async (req: AuthRequest, res) 
     console.error(err);
     res.status(500).json({ error: 'Failed to update subscription preferences' });
   }
-}
+});
 
 // Subscribe to a topic
 router.post('/subscriptions/topic', authenticateToken, async (req: AuthRequest, res) => {
@@ -415,7 +416,7 @@ router.post('/subscriptions/topic', authenticateToken, async (req: AuthRequest, 
     console.error(err);
     res.status(500).json({ error: 'Failed to subscribe to topic' });
   }
-}
+});
 
 // Unsubscribe from a topic
 router.post('/subscriptions/topic/remove', authenticateToken, async (req: AuthRequest, res) => {
@@ -435,7 +436,7 @@ router.post('/subscriptions/topic/remove', authenticateToken, async (req: AuthRe
     console.error(err);
     res.status(500).json({ error: 'Failed to unsubscribe from topic' });
   }
-}
+});
 
 // Broadcast a new inbox event (e.g., when someone replies or mentions)
 router.post('/events/broadcast', authenticateToken, async (req: AuthRequest, res) => {
@@ -466,6 +467,7 @@ router.post('/events/broadcast', authenticateToken, async (req: AuthRequest, res
     console.error(err);
     res.status(500).json({ error: 'Failed to broadcast inbox event' });
   }
+});
 
 // USEFUL ENDORSEMENTS (distinct from likes)
 router.post('/useful-endorsement', authenticateToken, async (req: AuthRequest, res) => {

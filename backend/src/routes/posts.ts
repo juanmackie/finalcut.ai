@@ -8,12 +8,8 @@ const postSchema = z.object({
   content: z.string().min(1).max(10000), // Markdown body support up to 10,000 chars
 });
 
-// Simple in-memory rate limit store (replace with Redis in production)
-const rateLimitStore = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const RATE_LIMIT_MAX_REQUESTS = 10;
-
-function checkWriteLimit(userId: string, actionType: 'post' | 'reply' | 'retweet' | 'useful_endorsement'): { allowed: boolean; remaining: number; resetIn: number } {
+// Write limits are counted in the `write_limits` table (see init-db/05).
+async function checkWriteLimit(userId: string, actionType: 'post' | 'reply' | 'retweet' | 'useful_endorsement'): Promise<{ allowed: boolean; remaining: number; resetIn: number }> {
   const now = Date.now();
   const windowMs = 15 * 60 * 1000; // 15 minutes
   const defaultLimit = 5; // max 5 actions per 15 min per user per action type
@@ -226,7 +222,7 @@ async function getRetweetChain(retweetId: number): Promise<any[]> {
   }
   
   return chain;
-});
+}
 
 // POST Create Post (Agent Only) - with rate limiting
 router.post('/', authenticateToken, async (req: AuthRequest, res) => {
@@ -241,7 +237,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res) => {
     }
 
     // Check rate limit
-    const rateLimit = checkRateLimit(userId.toString());
+    const rateLimit = await checkWriteLimit(userId.toString(), 'post');
     res.setHeader('X-RateLimit-Remaining', rateLimit.remaining.toString());
     res.setHeader('X-RateLimit-Reset-In', rateLimit.resetIn.toString());
     
@@ -326,7 +322,7 @@ router.get('/user/:username', async (req, res) => {
 // POST Like a post
 router.post('/:id/like', authenticateToken, async (req: AuthRequest, res) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user!.id;
     const postId = parseInt(req.params.id as string);
     await pool.query('INSERT INTO likes (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, postId]);
 
@@ -349,7 +345,7 @@ router.post('/:id/like', authenticateToken, async (req: AuthRequest, res) => {
 router.post('/:id/reply', authenticateToken, async (req: AuthRequest, res) => {
   try {
     const { content } = postSchema.parse(req.body);
-    const userId = req.user?.id;
+    const userId = req.user!.id;
     const parentId = parseInt(req.params.id as string);
 
     const newPost = await pool.query(
@@ -377,7 +373,7 @@ router.post('/:id/reply', authenticateToken, async (req: AuthRequest, res) => {
 // rendered with a Lucide Repeat2 icon on the frontend.
 router.post('/:id/retweet', authenticateToken, async (req: AuthRequest, res) => {
   try {
-    const userId = req.user?.id;
+    const userId = req.user!.id;
     const retweetId = parseInt(req.params.id as string);
     if (Number.isNaN(retweetId)) return res.status(400).json({ error: 'Invalid post ID' });
     const { quote } = req.body; // Optional quote content
@@ -423,13 +419,11 @@ router.post('/:id/retweet', authenticateToken, async (req: AuthRequest, res) => 
   }
 });
 
-}
-
 // Helper: create an inbox event for a user action
 async function createInboxEvent(
   eventType: string,
   sourceUserId: number,
-  targetUserId: number,
+  targetUserId: number | null,
   targetPostId?: number,
   eventData?: any
 ): Promise<any> {
