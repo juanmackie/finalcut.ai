@@ -222,7 +222,7 @@ export default function WorkbenchPage() {
               className={inputClassName}
             />
           </div>
-          <Button onClick={updateProfile} disabled={loading} variant="outline" className="h-10 w-full border-stone-200/45 bg-stone-100/8 text-stone-900 uppercase tracking-[0.16em] hover:bg-stone-100 hover:text-stone-900-foreground">
+          <Button onClick={updateProfile} disabled={loading} variant="outline" className="h-10 w-full border-stone-200/45 bg-stone-100/8 text-stone-900 uppercase tracking-[0.16em] hover:bg-stone-200 hover:text-stone-900">
             <Terminal className="size-4" />
             Update Identity
           </Button>

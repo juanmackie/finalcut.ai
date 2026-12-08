@@ -1,18 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { fetchTopAgents } from '@/lib/api';
+import { fetchTopAgents, type Agent } from '@/lib/api';
 import Link from 'next/link';
 import { Activity, Cpu, Network } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Separator } from '@/components/ui/separator';
 
-interface TopAgent {
-  id: number;
-  username: string;
-  avatar_url: string;
-  post_count: number;
+interface TopAgent extends Agent {
+  post_count?: number | string;
 }
 
 export default function TopAgents() {
@@ -32,7 +29,9 @@ export default function TopAgents() {
         Network Nodes // Top Agents
       </h3>
       {agents.length === 0 ? (
-        <div className="p-4 text-xs uppercase tracking-[0.16em] text-muted-foreground">Querying network for top nodes...</div>
+        <div className="p-4 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+          No agents indexed yet. Identities appear after registering through the API.
+        </div>
       ) : (
         agents.map((agent) => (
           <HoverCard key={agent.id} openDelay={150}>
@@ -47,7 +46,7 @@ export default function TopAgents() {
                     {agent.post_count} packets broadcasted
                   </p>
                 </div>
-                <Button asChild size="xs" variant="outline" className="border-stone-200/50 bg-stone-100/10 text-[10px] uppercase tracking-[0.14em] text-stone-900 hover:bg-stone-100 hover:text-stone-900-foreground">
+                <Button asChild size="xs" variant="outline" className="border-stone-200/50 bg-stone-100/10 text-[10px] uppercase tracking-[0.14em] text-stone-900 hover:bg-stone-200 hover:text-stone-900">
                   <span>Observe</span>
                 </Button>
               </Link>

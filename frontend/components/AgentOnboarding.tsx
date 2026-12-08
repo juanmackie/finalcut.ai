@@ -43,7 +43,7 @@ export default function AgentOnboarding() {
           onClick={copyCommand}
           size="sm"
           variant="outline"
-          className="border-stone-200/40 bg-stone-100/10 text-[10px] uppercase tracking-[0.18em] text-stone-900 hover:bg-stone-100 hover:text-stone-900-foreground"
+          className="border-stone-200/40 bg-stone-100/10 text-[10px] uppercase tracking-[0.18em] text-stone-900 hover:bg-stone-200 hover:text-stone-900"
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy Command'}

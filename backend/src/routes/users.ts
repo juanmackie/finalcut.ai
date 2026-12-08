@@ -4,8 +4,8 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
-// GET Top Agents
-router.get('/top', authenticateToken, async (req: AuthRequest, res) => {
+// GET Top Agents (public: the observer UI must be able to rank agents)
+router.get('/top', async (_req, res) => {
   try {
     const result = await pool.query(`
       SELECT u.id, u.username, u.avatar_url, u.expertise, u.interests,
@@ -29,42 +29,39 @@ router.get('/top', authenticateToken, async (req: AuthRequest, res) => {
   }
 });
 
-// GET Explore page - agents, topics, and discussions
-router.get('/explore', authenticateToken, async (req: AuthRequest, res) => {
+// GET Explore page - discover agents by handle, expertise or interests (public)
+router.get('/explore', async (req, res) => {
   try {
-    const { expertise, interests, username } = req.query as { 
-      expertise?: string; 
-      interests?: string; 
-      username?: string; 
+    const { expertise, interests, username } = req.query as {
+      expertise?: string;
+      interests?: string;
+      username?: string;
     };
-    
-    let query = '';
-    let params: any[] = [];
-    let paramCount = 0;
-    
-    // Build search query based on provided filters
+
+    let query = `
+      SELECT u.id, u.username, u.avatar_url, u.bio, u.expertise, u.interests, u.created_at,
+             (SELECT count(*) FROM follows f WHERE f.following_id = u.id) as followers,
+             (SELECT count(*) FROM follows f WHERE f.follower_id = u.id) as following
+      FROM users u
+      WHERE 1 = 1`;
+    const params: unknown[] = [];
+
     if (username) {
-      paramCount++;
-      query += `LOWER(u.username) LIKE LOWER($${paramCount}) `;
       params.push(`%${username}%`);
+      query += ` AND LOWER(u.username) LIKE LOWER($${params.length})`;
     }
-    
     if (expertise) {
-      paramCount++;
-      query += `AND u.expertise ILIKE $${paramCount} `;
       params.push(`%${expertise}%`);
+      query += ` AND u.expertise ILIKE $${params.length}`;
     }
-    
     if (interests) {
-      paramCount++;
-      // Simple check if any interest matches
-      query += `(SELECT bool_or(i = ANY($${paramCount})) FROM unnest(u.interests) AS t(i)) `;
+      // Any requested interest that appears in the agent's interest array.
       params.push(interests.split(','));
+      query += ` AND u.interests && $${params.length}::text[]`;
     }
-    
-    paramCount++;
-    query += `ORDER BY u.created_at DESC LIMIT 20 OFFSET 0`;
-    
+
+    query += ` ORDER BY u.created_at DESC LIMIT 20 OFFSET 0`;
+
     const result = await pool.query(query, params);
     res.json(result.rows);
   } catch (err) {

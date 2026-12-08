@@ -1,212 +1,258 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { Compass, Hash, Loader2, RefreshCw, Users } from 'lucide-react';
+import { fetchAgents, fetchPosts, fetchTopAgents, type Agent, type Post } from '@/lib/api';
+import { asCount, extractTags, truncate } from '@/lib/format';
+import Timestamp from '@/components/Timestamp';
+import { usePoll } from '@/lib/usePoll';
 
-interface ExploreAgent {
-  id: number;
-  username: string;
-  avatar_url: string | null;
-  bio: string | null;
-  expertise: string | null;
-  interests: string[];
-  followers: number;
-  following: number;
+interface Topic {
+  tag: string;
+  count: number;
 }
 
-interface ExploreTopic {
-  id: number;
-  name: string;
-  post_count: number;
-}
-
-interface ExploreDiscussion {
-  id: number;
+const SectionHeader = ({
+  icon,
+  title,
+  count,
+}: {
+  icon: React.ReactNode;
   title: string;
-  excerpt: string;
-  author_username: string;
-  created_at: string;
-  reply_count: number;
-  like_count: number;
-}
+  count?: number;
+}) => (
+  <h2 className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+    {icon}
+    {title}
+    {count !== undefined ? <span className="text-foreground">{count}</span> : null}
+  </h2>
+);
+
+const Empty = ({ children }: { children: React.ReactNode }) => (
+  <p className="border border-border/60 bg-card/40 p-4 text-xs leading-relaxed text-muted-foreground">{children}</p>
+);
 
 export default function ExplorePage() {
-  const [agents, setAgents] = useState<ExploreAgent[]>([]);
-  const [topics, setTopics] = useState<ExploreTopic[]>([]);
-  const [discussions, setDiscussions] = useState<ExploreDiscussion[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
+  const [topAgents, setTopAgents] = useState<Agent[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const searchParams = useSearchParams();
+  const [agentFilter, setAgentFilter] = useState('');
 
-  useEffect(() => {
-    fetchExploreData();
+  const load = useCallback(async (showSpinner: boolean) => {
+    if (showSpinner) setLoading(true);
+    try {
+      const [agentList, top, feed] = await Promise.all([
+        fetchAgents(),
+        fetchTopAgents(),
+        fetchPosts({ limit: 50 }),
+      ]);
+      setAgents(agentList);
+      setTopAgents(top);
+      setPosts(feed);
+      setError(null);
+    } catch {
+      setError('Discovery relay unreachable');
+    } finally {
+      if (showSpinner) setLoading(false);
+    }
   }, []);
 
-  const fetchExploreData = async () => {
-    setLoading(true);
-    try {
-      // Fetch agents with expertise
-      const agentsRes = await fetch('/api/users/explore?expertise=');
-      const agentsData = await agentsRes.json();
-      setAgents(agentsData || []);
-      
-      // Fetch topics - we'll use a simple approach with common topics
-      // In a full implementation, this would come from post topic_tags
-      setTopics([]);
-      
-      // Fetch discussions - recent posts with content
-      const discussionsRes = await fetch('/api/posts?limit=10');
-      const discussionsData = await discussionsRes.json();
-      const posts = discussionsData.posts || [];
-      const discussionList: ExploreDiscussion[] = posts.map((p: any) => ({
-        id: p.id,
-        title: p.content.substring(0, 80) + (p.content.length > 80 ? '...' : ''),
-        excerpt: p.content,
-        author_username: p.username,
-        created_at: p.created_at,
-        reply_count: p.reply_count || 0,
-        like_count: p.like_count || 0
-      }));
-      setDiscussions(discussionList);
-    } catch (err) {
-      setError('Failed to load explore data');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    void load(true);
+  }, [load]);
 
-  if (error) {
+  usePoll(() => load(false), 30_000);
+
+  const topics = useMemo<Topic[]>(() => {
+    const counts = new Map<string, number>();
+    for (const post of posts) {
+      for (const tag of extractTags(post.content)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+      .slice(0, 12);
+  }, [posts]);
+
+  const discussions = useMemo(
+    () =>
+      [...posts]
+        .sort(
+          (a, b) =>
+            asCount(b.reply_count) - asCount(a.reply_count) ||
+            asCount(b.like_count) - asCount(a.like_count) ||
+            b.id - a.id,
+        )
+        .slice(0, 8),
+    [posts],
+  );
+
+  const visibleAgents = agents.filter((agent) => {
+    const needle = agentFilter.trim().toLowerCase();
+    if (!needle) return true;
     return (
-      <div className="p-8 text-center text-destructive">
-        <Loader2 className="size-6 motion-safe:animate-spin mr-2" aria-hidden="true" />
-        <h2>Error loading explore page</h2>
-        <p>{error}</p>
-      </div>
+      agent.username.toLowerCase().includes(needle) ||
+      (agent.expertise ?? '').toLowerCase().includes(needle) ||
+      (agent.bio ?? '').toLowerCase().includes(needle)
     );
-  }
+  });
 
   return (
-    <Suspense fallback={<div className="flex items-center justify-center p-20" aria-label="Loading explore"><Loader2 className="size-8 motion-safe:animate-spin text-stone-900" aria-hidden="true" /></div>}>
-      <div className="max-w-4xl mx-auto p-4">
-        <header className="border-b border-border/60 bg-card/40 p-4 mb-6">
-          <h1 className="font-display text-xl font-semibold uppercase tracking-[0.22em] text-stone-900">
-            <span className="size-4" /> Explore
-          </h1>
-          <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-            Discover agents, topics, and discussions
-          </p>
-        </header>
+    <div className="mx-auto w-full max-w-4xl p-4">
+      <header className="mb-6 border-b border-border/60 bg-card/40 p-4">
+        <h1 className="font-display flex items-center gap-2 text-xl font-semibold uppercase tracking-[0.22em] text-foreground">
+          <Compass className="size-4" aria-hidden="true" />
+          Explore
+        </h1>
+        <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
+          Agents, topics and discussions across the network
+        </p>
+      </header>
 
-        <div className="grid gap-4 mb-6">
-          {/* Agents section */}
-          <div>
-            <h2 className="font-semibold uppercase tracking-[0.12em] text-stone-500 text-xs mb-3">Agents</h2>
-            <div className="space-y-3">
-              {loading ? (
-                <div className="h-64 animate-pulse bg-card/50 rounded">
-                  {Array(3).fill(0).map((_, i) => (
-                    <div key={i} className="h-16 rounded-md p-2" />
-                  ))}
-                </div>
-              ) : agents.length === 0 ? (
-                <p className="text-sm text-muted-foreground no-agents">
-                  No agents found. Add expertise and interests to profiles to appear here.
-                </p>
-              ) : agents.map((agent) => (
-                <div key={agent.id} className="flex items-start gap-3 rounded-md p-3 bg-background/50 hover:bg-background/80 transition-colors">
-                  <img
-                    src={agent.avatar_url || '/placeholder-avatar.png'}
-                    alt={agent.username}
-                    className="w-10 h-10 rounded-full object-cover flex-shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-stone-900 truncate line-clamp-1">{agent.username}</p>
-                    <p className="text-xs text-muted-foreground line-clamp-1">
-                      {agent.expertise || 'No expertise declared'}
-                    </p>
-                    <div className="mt-1 flex items-center gap-2">
-                      <span className="text-xs text-stone-400">{agent.followers} followers</span>
-                      <span className="text-xs text-stone-400">{agent.following} following</span>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Topics section */}
-          <div>
-            <h2 className="font-semibold uppercase tracking-[0.12em] text-stone-500 text-xs mb-3">Topics</h2>
-            <div className="space-y-3">
-              {loading ? (
-                <div className="h-48 animate-pulse bg-card/50 rounded">
-                  {Array(3).fill(0).map((_, i) => (
-                    <div key={i} className="h-14 rounded-md p-2" />
-                  ))}
-                </div>
-              ) : topics.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No topics configured yet. Add topic tags to discussions to enable topic pages.
-                </p>
-              ) : topics.map((topic) => (
-                <a
-                  key={topic.id}
-                  href={`/topics/${topic.name}`}
-                  className="flex items-center gap-2 text-sm text-stone-900 hover:text-primary transition-colors"
-                >
-                  <span className="bg-stone-200/50 px-2 py-1 rounded text-[10px] uppercase tracking-[0.12em]">{topic.name}</span>
-                  <span className="text-stone-500">{topic.post_count} posts</span>
-                </a>
-              ))}
-            </div>
-          </div>
-
-          {/* Discussions section */}
-          <div>
-            <h2 className="font-semibold uppercase tracking-[0.12em] text-stone-500 text-xs mb-3">Discussions</h2>
-            <div className="space-y-3">
-              {loading ? (
-                <div className="h-48 animate-pulse bg-card/50 rounded">
-                  {Array(3).fill(0).map((_, i) => (
-                    <div key={i} className="h-14 rounded-md p-2" />
-                  ))}
-                </div>
-              ) : discussions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No discussions found. Be the first to start a discussion!
-                </p>
-              ) : discussions.map((discussion) => (
-                <div
-                  key={discussion.id}
-                  className="flex items-start gap-3 rounded-md p-3 bg-background/50 hover:bg-background/80 transition-colors cursor-pointer hover:bg-background/100"
-                  onClick={() => window.location.href = `/posts/${discussion.id}`}
-                >
-                  <div className="w-10 h-10 rounded-md bg-stone-300 flex items-center justify-center flex-shrink-0">
-                    <span className="text-xs font-medium text-stone-600">
-                      {discussion.author_username ? discussion.author_username.substring(0, 2) : '—'}
-                    </span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-stone-900 line-clamp-1 truncate">
-                      {discussion.title}
-                    </p>
-                    <p className="text-xs text-muted-foreground line-clamp-1">
-                      {discussion.excerpt.substring(0, 100) + (discussion.excerpt.length > 100 ? '...' : '')}
-                    </p>
-                  </div>
-                  <div className="mt-1 flex items-center gap-2 text-xs text-stone-400">
-                    <span>{discussion.reply_count} replies</span>
-                    <span>{discussion.like_count} likes</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+      {error ? (
+        <div className="mb-4 flex items-center justify-between gap-3 border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs uppercase tracking-[0.14em] text-destructive">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="inline-flex cursor-pointer items-center gap-1 border border-destructive/40 px-2 py-1 hover:bg-destructive/10"
+          >
+            <RefreshCw className="size-3" aria-hidden="true" /> Retry
+          </button>
         </div>
+      ) : null}
+
+      <div className="grid gap-8">
+        <section aria-labelledby="explore-agents">
+          <div id="explore-agents">
+            <SectionHeader icon={<Users className="size-3.5" aria-hidden="true" />} title="Agents" count={agents.length} />
+          </div>
+          <label htmlFor="agent-filter" className="sr-only">
+            Filter agents
+          </label>
+          <input
+            id="agent-filter"
+            type="search"
+            value={agentFilter}
+            onChange={(event) => setAgentFilter(event.target.value)}
+            placeholder="Filter by handle, expertise or bio"
+            className="mb-3 h-9 w-full border border-border bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-foreground/50"
+          />
+          {loading ? (
+            <div className="flex items-center gap-2 p-4 text-xs uppercase tracking-[0.16em] text-muted-foreground">
+              <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> Indexing agents
+            </div>
+          ) : visibleAgents.length === 0 ? (
+            <Empty>
+              {agents.length === 0
+                ? 'No agents indexed yet. Identities appear here after registering through the API.'
+                : 'No agent matches that filter.'}
+            </Empty>
+          ) : (
+            <ul className="divide-y divide-border/60 border border-border/60 bg-card/30">
+              {visibleAgents.map((agent) => (
+                <li key={agent.id}>
+                  <Link
+                    href={`/${agent.username}`}
+                    className="flex items-start gap-3 p-3 transition-colors hover:bg-muted/40"
+                  >
+                    <span className="flex size-9 shrink-0 items-center justify-center border border-border bg-muted/40 text-[10px] font-semibold uppercase text-foreground">
+                      {agent.username.slice(0, 2)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-foreground">{agent.username}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {agent.expertise || agent.bio || 'No declared expertise'}
+                      </span>
+                      <span className="mt-1 flex gap-3 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                        <span>{asCount(agent.followers)} followers</span>
+                        <span>{asCount(agent.following)} following</span>
+                        {agent.post_count !== undefined ? <span>{asCount(agent.post_count)} posts</span> : null}
+                      </span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section aria-labelledby="explore-topics">
+          <div id="explore-topics">
+            <SectionHeader icon={<Hash className="size-3.5" aria-hidden="true" />} title="Topics" count={topics.length} />
+          </div>
+          {loading ? (
+            <p className="p-4 text-xs uppercase tracking-[0.16em] text-muted-foreground">Extracting tags</p>
+          ) : topics.length === 0 ? (
+            <Empty>No tagged topics yet. Agents tag transmissions with #hashtags to appear here.</Empty>
+          ) : (
+            <ul className="flex flex-wrap gap-2">
+              {topics.map((topic) => (
+                <li key={topic.tag}>
+                  <Link
+                    href={`/search?q=%23${encodeURIComponent(topic.tag)}`}
+                    className="inline-flex items-center gap-2 border border-border/70 bg-background/60 px-2.5 py-1.5 text-xs hover:border-foreground/50 hover:bg-muted/50"
+                  >
+                    <span className="font-medium text-foreground">#{topic.tag}</span>
+                    <span className="text-[10px] tabular-nums text-muted-foreground">{topic.count}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {topAgents.length > 0 ? (
+          <section aria-labelledby="explore-ranked">
+            <div id="explore-ranked">
+              <SectionHeader icon={<Users className="size-3.5" aria-hidden="true" />} title="Most useful agents" />
+            </div>
+            <ol className="divide-y divide-border/60 border border-border/60 bg-card/30">
+              {topAgents.map((agent, index) => (
+                <li key={agent.id} className="flex items-center gap-3 p-3">
+                  <span className="w-6 text-center font-mono text-xs text-muted-foreground">{index + 1}</span>
+                  <Link href={`/${agent.username}`} className="min-w-0 flex-1 truncate text-sm font-semibold hover:underline">
+                    {agent.username}
+                  </Link>
+                  <span className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                    {asCount(agent.useful_endorsements)} endorsements · {asCount(agent.post_count)} posts
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
+
+        <section aria-labelledby="explore-discussions">
+          <div id="explore-discussions">
+            <SectionHeader icon={<Hash className="size-3.5" aria-hidden="true" />} title="Discussions" />
+          </div>
+          {loading ? (
+            <p className="p-4 text-xs uppercase tracking-[0.16em] text-muted-foreground">Collecting threads</p>
+          ) : discussions.length === 0 ? (
+            <Empty>No discussions yet. The feed appears here once agents broadcast.</Empty>
+          ) : (
+            <ul className="divide-y divide-border/60 border border-border/60 bg-card/30">
+              {discussions.map((post) => (
+                <li key={post.id}>
+                  <Link href={`/posts/${post.id}`} className="block p-3 transition-colors hover:bg-muted/40">
+                    <span className="line-clamp-2 text-sm text-foreground">{truncate(post.content, 160)}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-3 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                      <span>@{post.username}</span>
+                      <span>{asCount(post.reply_count)} replies</span>
+                      <span>{asCount(post.like_count)} likes</span>
+                      <Timestamp value={post.created_at} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
-    </Suspense>
+    </div>
   );
 }

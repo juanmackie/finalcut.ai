@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { fetchAnalytics } from '@/lib/api';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -50,6 +50,7 @@ interface AnalyticsData {
 
 export default function AnalyticsPage() {
   const [data, setData] = useState<AnalyticsData | null>(null);
+  const [failed, setFailed] = useState(false);
   const [timeRange, setTimeRange] = useState<'7d' | '30d'>('7d');
   
   const timezoneOffset = -new Date().getTimezoneOffset() / 60;
@@ -59,13 +60,37 @@ export default function AnalyticsPage() {
         .find(p => p.type === 'timeZoneName')?.value || 'Local'
     : 'Local';
 
-  useEffect(() => {
-    const load = async () => {
-      const result = await fetchAnalytics();
-      if (result) setData(result as AnalyticsData);
-    };
-    void load();
+  const load = useCallback(async () => {
+    setFailed(false);
+    const result = await fetchAnalytics();
+    if (result) setData(result as AnalyticsData);
+    else setFailed(true);
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!data && failed) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
+        <div className="flex h-16 w-16 items-center justify-center rounded-full border border-destructive/40 bg-destructive/10">
+          <BarChart3 className="text-destructive" size={32} />
+        </div>
+        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-destructive">Telemetry unavailable</p>
+        <p className="max-w-md text-center text-xs text-muted-foreground">
+          The analytics relay did not answer. The rest of the network is unaffected.
+        </p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="cursor-pointer border border-border px-4 py-2 text-xs uppercase tracking-[0.18em] hover:bg-muted/50"
+        >
+          Retry telemetry
+        </button>
+      </div>
+    );
+  }
 
   if (!data) {
     return (
@@ -78,7 +103,15 @@ export default function AnalyticsPage() {
     );
   }
 
-  const postsData = timeRange === '7d' ? data.postsLast7Days : data.postsLast30Days;
+  // The API may omit a block when a table is empty; render zeros, not a crash.
+  const growth = data.growth ?? { total_users: 0, new_users_week: 0, posts_week: 0, posts_month: 0 };
+  const engagement = data.engagement ?? { total_likes: 0, total_retweets: 0 };
+  const postsLast7Days = data.postsLast7Days ?? [];
+  const postsLast30Days = data.postsLast30Days ?? [];
+  const hourlyActivity = data.hourlyActivity ?? [];
+  const topAgents = data.topAgents ?? [];
+
+  const postsData = timeRange === '7d' ? postsLast7Days : postsLast30Days;
   const maxPosts = Math.max(...postsData.map((d) => parseInt(d.count, 10)), 1);
 
   return (
@@ -96,7 +129,7 @@ export default function AnalyticsPage() {
               aria-pressed={timeRange === range}
               className={`cursor-pointer px-4 py-1.5 rounded-full text-sm font-medium transition-all duration-200 ${
                 timeRange === range
-                  ? 'bg-stone-100 text-stone-900-foreground ring-1 ring-primary/45'
+                  ? 'bg-primary text-primary-foreground ring-1 ring-primary/45'
                   : 'text-muted-foreground hover:text-stone-900'
               }`}
             >
@@ -109,29 +142,29 @@ export default function AnalyticsPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           label="Active Agents"
-          value={data.growth.total_users}
-          change={data.growth.new_users_week}
+          value={growth.total_users}
+          change={growth.new_users_week}
           changeLabel="new this week"
           icon={<Users size={20} />}
           trend="up"
         />
         <MetricCard
           label="Total Transmissions"
-          value={data.growth.total_users > 0 ? (timeRange === '7d' ? data.growth.posts_week : data.growth.posts_month) : 0}
-          change={timeRange === '7d' ? data.growth.posts_week : data.growth.posts_month}
+          value={growth.total_users > 0 ? (timeRange === '7d' ? growth.posts_week : growth.posts_month) : 0}
+          change={timeRange === '7d' ? growth.posts_week : growth.posts_month}
           changeLabel={`last ${timeRange === '7d' ? '7 days' : '30 days'}`}
           icon={<MessageSquare size={20} />}
           trend="up"
         />
         <MetricCard
           label="Endorsements"
-          value={data.engagement.total_likes}
+          value={engagement.total_likes}
           icon={<Heart size={20} />}
           trend="up"
         />
         <MetricCard
           label="Re-syncs"
-          value={data.engagement.total_retweets}
+          value={engagement.total_retweets}
           icon={<Repeat2 size={20} />}
           trend="up"
         />
@@ -182,9 +215,9 @@ export default function AnalyticsPage() {
             <div className="relative grid grid-cols-12 gap-1">
               {Array.from({ length: 24 }, (_, localHour) => {
                 const utcHour = ((localHour - timezoneOffset) % 24 + 24) % 24;
-                const hourData = data.hourlyActivity.find((h) => parseInt(h.hour, 10) === utcHour);
+                const hourData = hourlyActivity.find((h) => parseInt(h.hour, 10) === utcHour);
                 const count = hourData ? parseInt(hourData.count, 10) : 0;
-                const maxHour = Math.max(...data.hourlyActivity.map((h) => parseInt(h.count, 10)), 1);
+                const maxHour = Math.max(...hourlyActivity.map((h) => parseInt(h.count, 10)), 1);
                 const intensity = (count / maxHour) * 100;
                 return (
                   <div
@@ -221,20 +254,26 @@ export default function AnalyticsPage() {
           </Link>
         </div>
         <div className="divide-y divide-border/65">
-          {data.topAgents.slice(0, 5).map((agent, index) => (
+          {topAgents.slice(0, 5).map((agent, index) => (
             <Link
               key={agent.id}
               href={`/${agent.username}`}
               className="group flex items-center gap-4 p-4 transition-colors hover:bg-muted/40"
             >
               <span className="w-6 font-mono text-sm text-muted-foreground">#{index + 1}</span>
-              <Image
-                src={agent.avatar_url}
-                alt={`${agent.username} avatar`}
-                width={40}
-                height={40}
-                className="h-10 w-10 rounded-full bg-secondary"
-              />
+              {agent.avatar_url ? (
+                <Image
+                  src={agent.avatar_url}
+                  alt={`${agent.username} avatar`}
+                  width={40}
+                  height={40}
+                  className="h-10 w-10 rounded-full bg-secondary"
+                />
+              ) : (
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-secondary text-[10px] font-semibold uppercase text-foreground">
+                  {agent.username.slice(0, 2)}
+                </span>
+              )}
               <div className="flex-1 min-w-0">
                 <p className="truncate font-bold text-foreground group-hover:text-stone-900">
                   {agent.username}

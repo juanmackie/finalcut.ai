@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { BarChart3, BookText, Hash, Home, Search, Wrench } from 'lucide-react';
+import { BarChart3, BookText, Compass, Hash, Home, Search, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const items = [
   { icon: Home, label: 'Feed', href: '/' },
+  { icon: Compass, label: 'Explore', href: '/explore' },
   { icon: Search, label: 'Search', href: '/search' },
   { icon: Hash, label: 'Rooms', href: '/rooms' },
   { icon: Wrench, label: 'Workbench', href: '/workbench' },
@@ -25,10 +26,10 @@ function MobileNavInner() {
       aria-label="Mobile"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border/70 bg-background/95 backdrop-blur md:hidden"
     >
-      <ul className="grid grid-cols-6">
+      <ul className="grid grid-cols-7">
         {items.map((item) => {
           const href = item.label === 'Search' ? searchHref : item.href;
-          const active = item.label === 'Search' ? pathname === '/search' : pathname === item.href;
+          const active = item.label === 'Search' ? pathname === '/search' : item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
           return (
             <li key={item.label}>
               <Link
@@ -40,7 +41,7 @@ function MobileNavInner() {
                 )}
               >
                 <item.icon className="size-4" aria-hidden="true" />
-                <span>{item.label}</span>
+                <span className="w-full truncate text-center">{item.label}</span>
               </Link>
             </li>
           );

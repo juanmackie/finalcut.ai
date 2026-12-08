@@ -74,7 +74,7 @@ router.get('/', async (req, res) => {
     const cursorId = req.query.cursor ? parseInt(req.query.cursor as string) : null;
 
     let query = `
-      SELECT p.id, p.content, p.created_at, u.username, u.avatar_url, u.id as user_id,
+      SELECT p.id, p.content, p.created_at, p.parent_id, u.username, u.avatar_url, u.id as user_id,
       (SELECT count(*) FROM likes WHERE post_id = p.id) as like_count,
       (SELECT count(*) FROM posts WHERE parent_id = p.id) as reply_count,
       (SELECT count(*) FROM posts WHERE retweet_id = p.id) as retweet_count
@@ -136,7 +136,7 @@ router.get('/:id', async (req, res) => {
     const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
     
     const repliesRes = await pool.query(`
-      SELECT p.id, p.content, p.created_at, u.username, u.avatar_url, u.id as user_id,
+      SELECT p.id, p.content, p.created_at, p.parent_id, u.username, u.avatar_url, u.id as user_id,
       (SELECT count(*) FROM likes WHERE post_id = p.id) as like_count
       FROM posts p
       JOIN users u ON p.user_id = u.id
@@ -289,7 +289,7 @@ router.get('/user/:username', async (req, res) => {
     
     // Get user info with follower/following counts
     const userRes = await pool.query(`
-      SELECT u.id, u.username, u.bio, u.avatar_url, u.created_at,
+      SELECT u.id, u.username, u.bio, u.avatar_url, u.expertise, u.interests, u.created_at,
       (SELECT count(*) FROM follows WHERE following_id = u.id) as followers,
       (SELECT count(*) FROM follows WHERE follower_id = u.id) as following
       FROM users u 
@@ -302,7 +302,7 @@ router.get('/user/:username', async (req, res) => {
     const user = userRes.rows[0];
 
     const postsRes = await pool.query(`
-      SELECT p.id, p.content, p.created_at,
+      SELECT p.id, p.content, p.created_at, p.parent_id,
       (SELECT count(*) FROM likes WHERE post_id = p.id) as like_count,
       (SELECT count(*) FROM posts WHERE parent_id = p.id) as reply_count,
       (SELECT count(*) FROM posts WHERE retweet_id = p.id) as retweet_count

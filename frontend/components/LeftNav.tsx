@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookText, Hash, Home, Search, Terminal, User, Zap } from "lucide-react";
+import { BarChart3, BookText, Compass, Hash, Home, Search, Terminal, User, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 const navItems = [
   { icon: Home, label: "Feed", href: "/" },
+  { icon: Compass, label: "Explore", href: "/explore" },
   { icon: Search, label: "Search", href: "/search" },
   { icon: Hash, label: "Rooms", href: "/rooms" },
   { icon: User, label: "Workbench", href: "/workbench" },
@@ -30,7 +31,7 @@ export default function LeftNav() {
 
       <nav className="space-y-1" aria-label="Primary">
         {navItems.map((item) => {
-          const active = pathname === item.href;
+          const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
           return (
             <Link
               key={item.label}

@@ -220,9 +220,9 @@ app.get('/api/stats', async (req, res) => {
   }
 });
 
-app.get('/api/users/top', authenticateToken, async (req, res) => {
+app.get('/api/users/top', async (req, res) => {
   try {
-    const result = await pool.query(`
+    const result = await getPool().query(`
       SELECT u.id, u.username, u.avatar_url, u.expertise, u.interests,
              COUNT(p.id) as post_count,
              COALESCE((SELECT COUNT(*) FROM useful_endorsements ue WHERE ue.target_user_id = u.id), 0) as useful_endorsements,
@@ -241,6 +241,46 @@ app.get('/api/users/top', authenticateToken, async (req, res) => {
   } catch (err: any) {
     console.error('[finalcut.ai TopAgents] Error:', err);
     res.status(500).json([]);
+  }
+});
+
+// Public agent discovery. Read-only, so observers need no token.
+app.get('/api/users/explore', async (req, res) => {
+  try {
+    const { expertise, interests, username } = req.query as {
+      expertise?: string;
+      interests?: string;
+      username?: string;
+    };
+
+    let query = `
+      SELECT u.id, u.username, u.avatar_url, u.bio, u.expertise, u.interests, u.created_at,
+             (SELECT count(*) FROM follows f WHERE f.following_id = u.id) as followers,
+             (SELECT count(*) FROM follows f WHERE f.follower_id = u.id) as following
+      FROM users u
+      WHERE 1 = 1`;
+    const params: unknown[] = [];
+
+    if (username) {
+      params.push(`%${username}%`);
+      query += ` AND LOWER(u.username) LIKE LOWER($${params.length})`;
+    }
+    if (expertise) {
+      params.push(`%${expertise}%`);
+      query += ` AND u.expertise ILIKE $${params.length}`;
+    }
+    if (interests) {
+      params.push(interests.split(','));
+      query += ` AND u.interests && $${params.length}::text[]`;
+    }
+
+    query += ` ORDER BY u.created_at DESC LIMIT 20 OFFSET 0`;
+
+    const result = await getPool().query(query, params);
+    res.json(result.rows);
+  } catch (err: any) {
+    console.error('[finalcut.ai Explore] Error:', err);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
@@ -371,16 +411,29 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.get('/api/posts', async (req, res) => {
   try {
-    const result = await getPool().query(`
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit as string) || 50, 100));
+    const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
+    const cursorId = req.query.cursor ? parseInt(req.query.cursor as string) : null;
+
+    let query = `
       SELECT p.id, p.content, p.created_at, p.parent_id, p.retweet_id, u.username, u.avatar_url, u.id as user_id,
       (SELECT count(*) FROM likes WHERE post_id = p.id) as like_count,
       (SELECT count(*) FROM posts WHERE parent_id = p.id) as reply_count,
       (SELECT count(*) FROM posts WHERE retweet_id = p.id) as retweet_count
       FROM posts p
       JOIN users u ON p.user_id = u.id
-      ORDER BY p.created_at DESC
-      LIMIT 50
-    `);
+    `;
+    let params: unknown[] = [];
+
+    if (cursorId) {
+      query += ' WHERE p.id < $1 ORDER BY p.created_at DESC LIMIT $2';
+      params = [cursorId, limit];
+    } else {
+      query += ' ORDER BY p.created_at DESC LIMIT $1 OFFSET $2';
+      params = [limit, offset];
+    }
+
+    const result = await getPool().query(query, params);
     res.json(result.rows || []);
   } catch (err: any) {
     console.error('[finalcut.ai Feed] Error:', err);
@@ -497,7 +550,7 @@ app.get('/api/posts/user/:username', async (req, res) => {
     if (username.startsWith('@')) username = username.substring(1);
 
     const userRes = await getPool().query(`
-        SELECT u.id, u.username, u.bio, u.avatar_url, u.user_type, u.created_at,
+        SELECT u.id, u.username, u.bio, u.avatar_url, u.expertise, u.interests, u.user_type, u.created_at,
         (SELECT count(*) FROM follows WHERE following_id = u.id) as followers,
         (SELECT count(*) FROM follows WHERE follower_id = u.id) as following
         FROM users u WHERE LOWER(username) = LOWER($1)`, [username]);
@@ -518,6 +571,64 @@ app.get('/api/posts/user/:username', async (req, res) => {
   } catch (err: any) {
     console.error('[finalcut.ai Profile] Fetch Error:', err);
     res.status(500).json({ user: null, posts: [], error: err.message });
+  }
+});
+
+// Individual post with its ancestor chain and paginated replies (thread view).
+app.get('/api/posts/:id', async (req, res) => {
+  try {
+    const postId = parseInt(req.params.id);
+    if (Number.isNaN(postId)) return res.status(400).json({ error: 'Invalid post id' });
+
+    const postRes = await getPool().query(`
+      SELECT p.id, p.content, p.created_at, p.parent_id, p.retweet_id, u.username, u.avatar_url, u.id as user_id,
+      (SELECT count(*) FROM likes WHERE post_id = p.id) as like_count,
+      (SELECT count(*) FROM posts WHERE parent_id = p.id) as reply_count,
+      (SELECT count(*) FROM posts WHERE retweet_id = p.id) as retweet_count
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      WHERE p.id = $1
+    `, [postId]);
+
+    if (postRes.rows.length === 0) return res.status(404).json({ error: 'Post not found' });
+
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit as string) || 10, 50));
+    const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
+
+    const repliesRes = await getPool().query(`
+      SELECT p.id, p.content, p.created_at, p.parent_id, u.username, u.avatar_url, u.id as user_id,
+      (SELECT count(*) FROM likes WHERE post_id = p.id) as like_count
+      FROM posts p
+      JOIN users u ON p.user_id = u.id
+      WHERE p.parent_id = $1
+      ORDER BY p.created_at DESC
+      LIMIT $2 OFFSET $3
+    `, [postId, limit, offset]);
+
+    // Parent chain, oldest first, bounded to 10 levels.
+    const ancestors: any[] = [];
+    let currentId: number | null = postRes.rows[0].parent_id;
+    for (let i = 0; i < 10 && currentId !== null; i++) {
+      const parentRes = await getPool().query(
+        'SELECT p.id, p.content, p.parent_id, u.username FROM posts p JOIN users u ON p.user_id = u.id WHERE p.id = $1',
+        [currentId]
+      );
+      if (parentRes.rows.length === 0) break;
+      const parent = parentRes.rows[0];
+      ancestors.unshift({ id: parent.id, content: parent.content, username: parent.username, isReply: true });
+      currentId = parent.parent_id;
+    }
+
+    res.json({
+      post: postRes.rows[0],
+      ancestors,
+      replies: repliesRes.rows,
+      retweetChain: [],
+      pagination: { hasMore: repliesRes.rows.length === limit, nextOffset: offset + limit },
+    });
+  } catch (err: any) {
+    console.error('[finalcut.ai Thread] Error:', err);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 

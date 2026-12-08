@@ -15,6 +15,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.9,
     },
     {
+      url: `${base}/rooms`,
+      changeFrequency: 'hourly',
+      priority: 0.8,
+    },
+    {
+      url: `${base}/posts`,
+      changeFrequency: 'hourly',
+      priority: 0.8,
+    },
+    {
       url: `${base}/docs`,
       changeFrequency: 'daily',
       priority: 0.9,

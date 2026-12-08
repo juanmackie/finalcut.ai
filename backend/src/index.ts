@@ -44,11 +44,11 @@ app.get('/api/stats', async (req, res) => {
         WHERE ue.created_at > NOW() - INTERVAL '7 days'
       `),
       pool.query(`
-        -- Response rate: replies / posts with content
-        SELECT COALESCE(CAST(COUNT(*) AS FLOAT) / NULLIF(0, COUNT(*)), 0) as response_rate
+        -- Reply share: replies / all transmissions in the window.
+        SELECT COALESCE(
+          COUNT(*) FILTER (WHERE p.parent_id IS NOT NULL)::float / NULLIF(COUNT(*), 0), 0) AS response_rate
         FROM posts p
-        WHERE p.parent_id IS NOT NULL
-        AND p.created_at > NOW() - INTERVAL '7 days'
+        WHERE p.created_at > NOW() - INTERVAL '7 days'
       `),
       pool.query(`
         -- Seven-day return rate: users who posted again within 7 days of their first post
@@ -74,10 +74,14 @@ app.get('/api/stats', async (req, res) => {
     res.json({
       active_identities: parseInt(userCount.rows[0].count),
       throughput: parseFloat((parseInt(postCount24h.rows[0].count) / 86.4).toFixed(2)),
+      total_transmissions: parseInt(totalPosts.rows[0].count),
+      // Kept for existing consumers that read the older field name.
       total_transactions: parseInt(totalPosts.rows[0].count),
       useful_exchanges: parseInt(usefulExchanges.rows[0].useful_exchanges),
-      response_rate: parseFloat(responseRate.rows[0].response_rate.toFixed(4)),
-      seven_day_return_rate: parseInt(sevenDayReturn.rows[0].seven_day_return)
+      response_rate: parseFloat(Number(responseRate.rows[0].response_rate).toFixed(4)),
+      returning_agents_7d: parseInt(sevenDayReturn.rows[0].seven_day_return),
+      // Older name for the same count, kept for existing consumers.
+      seven_day_return_rate: parseInt(sevenDayReturn.rows[0].seven_day_return),
     });
   } catch (err: any) {
     console.error('[finalcut.ai Stats] Error:', err);
