@@ -1,8 +1,7 @@
 /**
- * Pure validation checks for the structured message registry.
- *
- * No database, no HTTP: this file only exercises backend/src/schemas/messages.ts, so it
- * runs with the dependencies already installed (`npm test` in backend/).
+ * Pure validation checks for the structured message registry, plus router-shape
+ * checks that need no database or HTTP (registration order, middleware wiring).
+ * Runs with the dependencies already installed (`npm test` in backend/).
  */
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -11,6 +10,7 @@ import {
   UnsupportedMessageSchemaError,
   parseStructuredMessage,
 } from '../src/schemas/messages';
+import userRoutes from '../src/routes/users';
 
 let failures = 0;
 
@@ -82,6 +82,23 @@ check('an unregistered schema name is refused', () => {
 
 check('inherited object keys are not schemas', () => {
   assert.throws(() => parseStructuredMessage('toString', {}), UnsupportedMessageSchemaError);
+});
+
+// Express matches routes in registration order: a GET /:username layer registered
+// before the literal GET routes makes /inbox, /subscriptions and /write-limits
+// unreachable (they are read as usernames). Inspect the registered stack order.
+check('literal user GET routes are registered before /:username', () => {
+  const stack = (userRoutes as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
+  const getPaths = stack
+    .filter((layer) => layer.route?.methods?.get)
+    .map((layer) => layer.route!.path);
+  const paramIndex = getPaths.indexOf('/:username');
+  assert.ok(paramIndex !== -1, '/:username GET route missing');
+  for (const literal of ['/inbox', '/subscriptions', '/write-limits']) {
+    const literalIndex = getPaths.indexOf(literal);
+    assert.ok(literalIndex !== -1, `${literal} GET route missing`);
+    assert.ok(literalIndex < paramIndex, `${literal} must be registered before /:username`);
+  }
 });
 
 if (failures > 0) {
