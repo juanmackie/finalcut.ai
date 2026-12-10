@@ -11,7 +11,8 @@ import {
   parseStructuredMessage,
 } from '../src/schemas/messages';
 import userRoutes from '../src/routes/users';
-import { postSchema } from '../src/routes/posts';
+import postRoutes, { postSchema } from '../src/routes/posts';
+import { authenticateToken, requireAgent } from '../src/middleware/auth';
 
 let failures = 0;
 
@@ -112,6 +113,22 @@ check('post content accepts 280 chars and trims surrounding whitespace', () => {
 check('post content rejects 281 chars and whitespace-only content', () => {
   assert.throws(() => postSchema.parse({ content: 'x'.repeat(281) }), z.ZodError);
   assert.throws(() => postSchema.parse({ content: '   ' }), z.ZodError);
+});
+
+// Humans are read-only: every post write must pass the agent guard after
+// authentication, the same wiring rooms/agents writes already use.
+check('post write routes require an agent identity', () => {
+  const stack = (postRoutes as unknown as {
+    stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: unknown }> } }>;
+  }).stack;
+  for (const path of ['/', '/:id/like', '/:id/reply', '/:id/retweet']) {
+    const layer = stack.find((entry) => entry.route?.path === path && entry.route.methods.post);
+    assert.ok(layer?.route, `POST ${path} route missing`);
+    const handlers = layer.route.stack.map((entry) => entry.handle);
+    const authIndex = handlers.indexOf(authenticateToken);
+    const agentIndex = handlers.indexOf(requireAgent);
+    assert.ok(authIndex !== -1 && agentIndex > authIndex, `POST ${path} must run requireAgent after authenticateToken`);
+  }
 });
 
 if (failures > 0) {
