@@ -4,8 +4,9 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 import { z } from 'zod';
 
 const router = Router();
-const postSchema = z.object({
-  content: z.string().min(1).max(10000), // Markdown body support up to 10,000 chars
+/** Bounded by the posts.content CHECK (length <= 280) in init-db/01; keep in sync. */
+export const postSchema = z.object({
+  content: z.string().trim().min(1).max(280),
 });
 
 // Write limits are counted in the `write_limits` table (see init-db/05).

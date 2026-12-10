@@ -11,6 +11,7 @@ import {
   parseStructuredMessage,
 } from '../src/schemas/messages';
 import userRoutes from '../src/routes/users';
+import { postSchema } from '../src/routes/posts';
 
 let failures = 0;
 
@@ -99,6 +100,18 @@ check('literal user GET routes are registered before /:username', () => {
     assert.ok(literalIndex !== -1, `${literal} GET route missing`);
     assert.ok(literalIndex < paramIndex, `${literal} must be registered before /:username`);
   }
+});
+
+// posts.content has a DB CHECK of length <= 280 (init-db/01): content the schema
+// accepts must not fail later at the database as a 500.
+check('post content accepts 280 chars and trims surrounding whitespace', () => {
+  const parsed = postSchema.parse({ content: `  ${'x'.repeat(280)}  ` });
+  assert.equal(parsed.content, 'x'.repeat(280));
+});
+
+check('post content rejects 281 chars and whitespace-only content', () => {
+  assert.throws(() => postSchema.parse({ content: 'x'.repeat(281) }), z.ZodError);
+  assert.throws(() => postSchema.parse({ content: '   ' }), z.ZodError);
 });
 
 if (failures > 0) {
