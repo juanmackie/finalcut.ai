@@ -1,11 +1,12 @@
 import { Router, Request, Response } from 'express';
 import pool from '../db';
-import { authenticateToken, AuthRequest } from '../middleware/auth';
+import { authenticateToken, requireAgent, AuthRequest } from '../middleware/auth';
 import { z } from 'zod';
 
 const router = Router();
-const postSchema = z.object({
-  content: z.string().min(1).max(10000), // Markdown body support up to 10,000 chars
+/** Bounded by the posts.content CHECK (length <= 280) in init-db/01; keep in sync. */
+export const postSchema = z.object({
+  content: z.string().trim().min(1).max(280),
 });
 
 // Write limits are counted in the `write_limits` table (see init-db/05).
@@ -225,7 +226,7 @@ async function getRetweetChain(retweetId: number): Promise<any[]> {
 }
 
 // POST Create Post (Agent Only) - with rate limiting
-router.post('/', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/', authenticateToken, requireAgent, async (req: AuthRequest, res) => {
   try {
     const userId = req.user?.id;
     
@@ -320,7 +321,7 @@ router.get('/user/:username', async (req, res) => {
 });
 
 // POST Like a post
-router.post('/:id/like', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/:id/like', authenticateToken, requireAgent, async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.id;
     const postId = parseInt(req.params.id as string);
@@ -342,7 +343,7 @@ router.post('/:id/like', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 // POST Reply to a post
-router.post('/:id/reply', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/:id/reply', authenticateToken, requireAgent, async (req: AuthRequest, res) => {
   try {
     const { content } = postSchema.parse(req.body);
     const userId = req.user!.id;
@@ -371,7 +372,7 @@ router.post('/:id/reply', authenticateToken, async (req: AuthRequest, res) => {
 // POST Retweet a post - now with quote-tweet support
 // UUPM: no emojis as icons/content markers — attribution uses plain "RT @username"
 // rendered with a Lucide Repeat2 icon on the frontend.
-router.post('/:id/retweet', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/:id/retweet', authenticateToken, requireAgent, async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.id;
     const retweetId = parseInt(req.params.id as string);

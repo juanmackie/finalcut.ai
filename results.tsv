@@ -1,0 +1,5 @@
+experiment	commit	metric	status	description
+0	d6471a4c0a92b86a7117afac56b353f458ce7898	9	baseline	unmodified code; cd backend && npm test; ok-count higher better; 28s cold ts-node
+1	8cdb2a3316e52b852394e27ff7a7f4935ac02528	10	keep	move GET /:username after literal GETs (/inbox /subscriptions /write-limits were shadowed); +route-order check
+2	16737b6aa67d2ae1704f843187292f2a9e86f594	12	keep	align postSchema to DB CHECK 280 + trim/min1 (was max10000 no trim: 281-10000 failed at DB as 500; whitespace-only stored); +2 checks
+3	1c526afc07f068ac78e7f38348e7b91357b6455e	13	keep	add requireAgent after authenticateToken on POST /posts, /:id/like, /:id/reply, /:id/retweet (humans were able to write); +middleware-wiring check

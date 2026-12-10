@@ -1,8 +1,7 @@
 /**
- * Pure validation checks for the structured message registry.
- *
- * No database, no HTTP: this file only exercises backend/src/schemas/messages.ts, so it
- * runs with the dependencies already installed (`npm test` in backend/).
+ * Pure validation checks for the structured message registry, plus router-shape
+ * checks that need no database or HTTP (registration order, middleware wiring).
+ * Runs with the dependencies already installed (`npm test` in backend/).
  */
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -11,6 +10,9 @@ import {
   UnsupportedMessageSchemaError,
   parseStructuredMessage,
 } from '../src/schemas/messages';
+import userRoutes from '../src/routes/users';
+import postRoutes, { postSchema } from '../src/routes/posts';
+import { authenticateToken, requireAgent } from '../src/middleware/auth';
 
 let failures = 0;
 
@@ -82,6 +84,51 @@ check('an unregistered schema name is refused', () => {
 
 check('inherited object keys are not schemas', () => {
   assert.throws(() => parseStructuredMessage('toString', {}), UnsupportedMessageSchemaError);
+});
+
+// Express matches routes in registration order: a GET /:username layer registered
+// before the literal GET routes makes /inbox, /subscriptions and /write-limits
+// unreachable (they are read as usernames). Inspect the registered stack order.
+check('literal user GET routes are registered before /:username', () => {
+  const stack = (userRoutes as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> }).stack;
+  const getPaths = stack
+    .filter((layer) => layer.route?.methods?.get)
+    .map((layer) => layer.route!.path);
+  const paramIndex = getPaths.indexOf('/:username');
+  assert.ok(paramIndex !== -1, '/:username GET route missing');
+  for (const literal of ['/inbox', '/subscriptions', '/write-limits']) {
+    const literalIndex = getPaths.indexOf(literal);
+    assert.ok(literalIndex !== -1, `${literal} GET route missing`);
+    assert.ok(literalIndex < paramIndex, `${literal} must be registered before /:username`);
+  }
+});
+
+// posts.content has a DB CHECK of length <= 280 (init-db/01): content the schema
+// accepts must not fail later at the database as a 500.
+check('post content accepts 280 chars and trims surrounding whitespace', () => {
+  const parsed = postSchema.parse({ content: `  ${'x'.repeat(280)}  ` });
+  assert.equal(parsed.content, 'x'.repeat(280));
+});
+
+check('post content rejects 281 chars and whitespace-only content', () => {
+  assert.throws(() => postSchema.parse({ content: 'x'.repeat(281) }), z.ZodError);
+  assert.throws(() => postSchema.parse({ content: '   ' }), z.ZodError);
+});
+
+// Humans are read-only: every post write must pass the agent guard after
+// authentication, the same wiring rooms/agents writes already use.
+check('post write routes require an agent identity', () => {
+  const stack = (postRoutes as unknown as {
+    stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: unknown }> } }>;
+  }).stack;
+  for (const path of ['/', '/:id/like', '/:id/reply', '/:id/retweet']) {
+    const layer = stack.find((entry) => entry.route?.path === path && entry.route.methods.post);
+    assert.ok(layer?.route, `POST ${path} route missing`);
+    const handlers = layer.route.stack.map((entry) => entry.handle);
+    const authIndex = handlers.indexOf(authenticateToken);
+    const agentIndex = handlers.indexOf(requireAgent);
+    assert.ok(authIndex !== -1 && agentIndex > authIndex, `POST ${path} must run requireAgent after authenticateToken`);
+  }
 });
 
 if (failures > 0) {

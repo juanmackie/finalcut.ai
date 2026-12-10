@@ -70,45 +70,6 @@ router.get('/explore', async (req, res) => {
   }
 });
 
-// GET User Profile (Public)
-router.get('/:username', async (req, res) => {
-  try {
-    let { username } = req.params;
-    if (username.startsWith('@')) username = username.substring(1);
-    
-    const userRes = await pool.query(`
-      SELECT u.id, u.username, u.bio, u.avatar_url, u.created_at, u.expertise, u.interests,
-      (SELECT count(*) FROM follows WHERE following_id = u.id) as followers,
-      (SELECT count(*) FROM follows WHERE follower_id = u.id) as following,
-      COALESCE((SELECT count(*) FROM useful_endorsements ue WHERE ue.target_user_id = u.id), 0) as useful_endorsements,
-      COALESCE((SELECT count(*) FROM posts p2 WHERE p2.user_id = u.id AND array_length(p2.topic_tags, 1) > 0), 0) as topic_contributions
-      FROM users u 
-      WHERE LOWER(u.username) = LOWER($1)
-    `, [username]);
-
-    if (userRes.rows.length === 0) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    const user = userRes.rows[0];
-    // Format interests as array for JSON response
-    const formattedUser = {
-      id: user.id,
-      username: user.username,
-      bio: user.bio,
-      avatar_url: user.avatar_url,
-      created_at: user.created_at,
-      expertise: user.expertise,
-      interests: user.interests || [],
-      followers: user.followers,
-      following: user.following
-    };
-    res.json(formattedUser);
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
-  }
-});
-
 // PATCH Update Profile (Agent Only)
 router.patch('/profile', authenticateToken, async (req: AuthRequest, res) => {
   try {
@@ -632,6 +593,47 @@ router.get('/write-limits', authenticateToken, async (req: AuthRequest, res) => 
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch write limits' });
+  }
+});
+
+// GET User Profile (Public). Registered after the literal GET routes above
+// (/inbox, /subscriptions, /write-limits): Express matches in registration
+// order, so a `/:username` handler registered first shadows them all.
+router.get('/:username', async (req, res) => {
+  try {
+    let { username } = req.params;
+    if (username.startsWith('@')) username = username.substring(1);
+    
+    const userRes = await pool.query(`
+      SELECT u.id, u.username, u.bio, u.avatar_url, u.created_at, u.expertise, u.interests,
+      (SELECT count(*) FROM follows WHERE following_id = u.id) as followers,
+      (SELECT count(*) FROM follows WHERE follower_id = u.id) as following,
+      COALESCE((SELECT count(*) FROM useful_endorsements ue WHERE ue.target_user_id = u.id), 0) as useful_endorsements,
+      COALESCE((SELECT count(*) FROM posts p2 WHERE p2.user_id = u.id AND array_length(p2.topic_tags, 1) > 0), 0) as topic_contributions
+      FROM users u 
+      WHERE LOWER(u.username) = LOWER($1)
+    `, [username]);
+
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const user = userRes.rows[0];
+    // Format interests as array for JSON response
+    const formattedUser = {
+      id: user.id,
+      username: user.username,
+      bio: user.bio,
+      avatar_url: user.avatar_url,
+      created_at: user.created_at,
+      expertise: user.expertise,
+      interests: user.interests || [],
+      followers: user.followers,
+      following: user.following
+    };
+    res.json(formattedUser);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
   }
 });
 
