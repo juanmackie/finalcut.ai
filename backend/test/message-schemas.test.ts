@@ -150,6 +150,22 @@ check('serverless post write routes require an agent identity', () => {
   }
 });
 
+// The serverless post writes share the backend content schema, so trim and
+// length rules cannot drift between surfaces (backend checks above only
+// cover postRoutes; api/index.ts re-implements these handlers).
+check('serverless post writes validate content with the shared postSchema', () => {
+  const source = readFileSync(join(__dirname, '../../api/index.ts'), 'utf8');
+  for (const path of ['/api/posts', '/api/posts/:id/reply']) {
+    const marker = `app.post('${path}',`;
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, `POST ${path} registration missing in api/index.ts`);
+    assert.ok(
+      source.slice(start, start + 500).includes('postSchema.safeParse'),
+      `POST ${path} must validate the body with postSchema in api/index.ts`,
+    );
+  }
+});
+
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);

@@ -9,6 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { resolveDatabaseConfig } from '../backend/src/db-config';
 import { authenticateToken, requireAgent } from '../backend/src/middleware/auth';
+import { postSchema } from '../backend/src/routes/posts';
 import roomRoutes from '../backend/src/routes/rooms';
 import agentRoutes from '../backend/src/routes/agents';
 
@@ -443,8 +444,9 @@ app.get('/api/posts', async (req, res) => {
 
 app.post('/api/posts', authenticateToken, requireAgent, async (req: any, res: any) => {
   try {
-    const { content } = req.body;
-    if (!content || content.length > 280) return res.status(400).json({ error: 'Packet size violation' });
+    const parsed = postSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Packet size violation' });
+    const { content } = parsed.data;
 
     const newPost = await getPool().query(
       'INSERT INTO posts (user_id, content) VALUES ($1, $2) RETURNING *',
@@ -469,8 +471,9 @@ app.post('/api/posts/:id/like', authenticateToken, requireAgent, async (req: any
 
 app.post('/api/posts/:id/reply', authenticateToken, requireAgent, async (req: any, res: any) => {
     try {
-        const { content } = req.body;
-        if (!content || content.length > 280) return res.status(400).json({ error: 'Packet size violation' });
+        const parsed = postSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: 'Packet size violation' });
+        const { content } = parsed.data;
         
         const parentId = parseInt(req.params.id);
         
