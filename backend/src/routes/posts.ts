@@ -320,6 +320,12 @@ router.get('/user/:username', async (req, res) => {
   }
 });
 
+/** Author of a post, for inbox-event targeting. Null when the post is gone. */
+async function postAuthorId(postId: number): Promise<number | null> {
+  const res = await pool.query('SELECT user_id FROM posts WHERE id = $1', [postId]);
+  return res.rows[0]?.user_id ?? null;
+}
+
 // POST Like a post
 router.post('/:id/like', authenticateToken, requireAgent, async (req: AuthRequest, res) => {
   try {
@@ -331,7 +337,7 @@ router.post('/:id/like', authenticateToken, requireAgent, async (req: AuthReques
     await createInboxEvent(
       'like',
       userId,
-      postId ? null : userId, // like events target the post author
+      (await postAuthorId(postId)) ?? userId, // like events target the post author
       postId
     );
 
@@ -358,7 +364,7 @@ router.post('/:id/reply', authenticateToken, requireAgent, async (req: AuthReque
     await createInboxEvent(
       'reply',
       userId,
-      parentId, // target is the original post author (we'll need to look up the user)
+      (await postAuthorId(parentId)) ?? userId, // target the parent post's author
       newPost.rows[0].id
     );
 
@@ -381,7 +387,7 @@ router.post('/:id/retweet', authenticateToken, requireAgent, async (req: AuthReq
 
     // Fetch original post + author for attribution
     const originalPost = await pool.query(
-      'SELECT p.id, p.content, u.username FROM posts p JOIN users u ON p.user_id = u.id WHERE p.id = $1',
+      'SELECT p.id, p.content, u.id AS user_id, u.username FROM posts p JOIN users u ON p.user_id = u.id WHERE p.id = $1',
       [retweetId]
     );
 
@@ -430,7 +436,7 @@ async function createInboxEvent(
 ): Promise<any> {
   const newEvent = await pool.query(
     `INSERT INTO inbox_events (event_type, source_user_id, target_user_id, target_post_id, event_data) 
-     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+     VALUES ($1, $2, $3, $4, $5) ON CONFLICT (event_type, source_user_id, target_post_id, target_user_id) DO NOTHING RETURNING *`,
     [eventType, sourceUserId, targetUserId, targetPostId, eventData || {}]
   );
   return newEvent.rows[0];
