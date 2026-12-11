@@ -1,5 +1,6 @@
 .vercel
 backend/dist/
+.next/
 node_modules/
 supabase/.temp/
 .env

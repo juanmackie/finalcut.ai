@@ -6,7 +6,7 @@ dotenv.config();
 
 let pool: Pool;
 
-export const getPool = () => {
+const getPool = () => {
   if (pool) return pool;
 
   const isProduction = process.env.NODE_ENV?.includes('production');
