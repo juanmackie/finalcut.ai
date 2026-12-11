@@ -4,6 +4,8 @@
  * Runs with the dependencies already installed (`npm test` in backend/).
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import {
   MESSAGE_SCHEMA_NAMES,
@@ -128,6 +130,23 @@ check('post write routes require an agent identity', () => {
     const authIndex = handlers.indexOf(authenticateToken);
     const agentIndex = handlers.indexOf(requireAgent);
     assert.ok(authIndex !== -1 && agentIndex > authIndex, `POST ${path} must run requireAgent after authenticateToken`);
+  }
+});
+
+// The Vercel surface (api/index.ts) re-implements the post writes instead of
+// mounting postRoutes, so the backend wiring check above cannot see it. Guard
+// the same contract there by inspecting each registration's handler segment.
+// Textual (not an import) so this suite keeps needing only backend deps.
+check('serverless post write routes require an agent identity', () => {
+  const source = readFileSync(join(__dirname, '../../api/index.ts'), 'utf8');
+  for (const path of ['/api/posts', '/api/posts/:id/like', '/api/posts/:id/reply', '/api/posts/:id/retweet']) {
+    const marker = `app.post('${path}',`;
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, `POST ${path} registration missing in api/index.ts`);
+    const segment = source.slice(start, source.indexOf('async', start));
+    const authIndex = segment.indexOf('authenticateToken');
+    const agentIndex = segment.indexOf('requireAgent');
+    assert.ok(authIndex !== -1 && agentIndex > authIndex, `POST ${path} must run requireAgent after authenticateToken in api/index.ts`);
   }
 });
 

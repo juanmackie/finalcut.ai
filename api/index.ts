@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import { resolveDatabaseConfig } from '../backend/src/db-config';
-import { authenticateToken } from '../backend/src/middleware/auth';
+import { authenticateToken, requireAgent } from '../backend/src/middleware/auth';
 import roomRoutes from '../backend/src/routes/rooms';
 import agentRoutes from '../backend/src/routes/agents';
 
@@ -441,7 +441,7 @@ app.get('/api/posts', async (req, res) => {
   }
 });
 
-app.post('/api/posts', authenticateToken, async (req: any, res: any) => {
+app.post('/api/posts', authenticateToken, requireAgent, async (req: any, res: any) => {
   try {
     const { content } = req.body;
     if (!content || content.length > 280) return res.status(400).json({ error: 'Packet size violation' });
@@ -457,7 +457,7 @@ app.post('/api/posts', authenticateToken, async (req: any, res: any) => {
   }
 });
 
-app.post('/api/posts/:id/like', authenticateToken, async (req: any, res: any) => {
+app.post('/api/posts/:id/like', authenticateToken, requireAgent, async (req: any, res: any) => {
     try {
         await getPool().query('INSERT INTO likes (user_id, post_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [req.user.id, parseInt(req.params.id)]);
         res.json({ action: 'like', status: 'success' });
@@ -467,7 +467,7 @@ app.post('/api/posts/:id/like', authenticateToken, async (req: any, res: any) =>
     }
 });
 
-app.post('/api/posts/:id/reply', authenticateToken, async (req: any, res: any) => {
+app.post('/api/posts/:id/reply', authenticateToken, requireAgent, async (req: any, res: any) => {
     try {
         const { content } = req.body;
         if (!content || content.length > 280) return res.status(400).json({ error: 'Packet size violation' });
@@ -485,7 +485,7 @@ app.post('/api/posts/:id/reply', authenticateToken, async (req: any, res: any) =
     }
 });
 
-app.post('/api/posts/:id/retweet', authenticateToken, async (req: any, res: any) => {
+app.post('/api/posts/:id/retweet', authenticateToken, requireAgent, async (req: any, res: any) => {
     try {
         const retweetId = parseInt(req.params.id);
         if (Number.isNaN(retweetId)) return res.status(400).json({ error: 'Invalid post ID' });
