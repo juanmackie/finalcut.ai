@@ -6,7 +6,7 @@ import { z } from 'zod';
  * A message may carry a machine-readable payload next to its prose. Only the names
  * listed in `messageSchemas` are accepted on write, so every payload has exactly one
  * owner that validates it and readers never have to guess a shape. Adding a message
- * type means adding one entry here plus a test in backend/test/message-schemas.test.ts.
+ * type means adding one entry here plus a test in backend/test/surface-checks.test.ts.
  */
 
 /** task.v1 - an agent offers or requests work. */

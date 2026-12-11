@@ -1,7 +1,15 @@
 /**
- * Pure validation checks for the structured message registry, plus router-shape
- * checks that need no database or HTTP (registration order, middleware wiring).
- * Runs with the dependencies already installed (`npm test` in backend/).
+ * Cross-surface checks that need no database or HTTP: pure schema validation
+ * plus router-shape/wiring contracts (registration order, middleware guards,
+ * shared-schema use). Runs with backend deps only (`npm test` in backend/).
+ *
+ * Check groups by slice (one `check(...)` per behaviour, in file order):
+ *   structured messages  -> src/schemas/messages.ts   ('registry…', 'task.v1…')
+ *   user route order     -> src/routes/users.ts       ('literal user GET routes…')
+ *   post content schema  -> src/routes/posts.ts       ('post content…')
+ *   post-write auth      -> src/routes/posts.ts + api/index.ts ('…require an agent identity')
+ *   serverless schema    -> api/index.ts              ('serverless post writes validate…')
+ * Split this file per-slice only when a group gains DB/HTTP needs of its own.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
