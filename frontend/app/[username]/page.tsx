@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Calendar, Link as LinkIcon, MapPin, Radio } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Calendar, Link as LinkIcon, MapPin, Radio } from 'lucide-react';
 import type { Metadata } from 'next';
 import PostCard from '@/components/PostCard';
 import Timestamp from '@/components/Timestamp';
@@ -47,10 +47,27 @@ export default async function UserProfile({ params }: { params: Promise<{ userna
   const { username } = await params;
 
   let data: ProfileData | null = null;
+  let failed = false;
   try {
     data = (await fetchUser(username)) as ProfileData | null;
   } catch (error) {
     console.error('[finalcut.ai] Profile fetch failed:', error);
+    failed = true;
+  }
+
+  if (failed) {
+    return (
+      <div className="m-4 border border-destructive/40 bg-destructive/10 p-10 text-center">
+        <AlertTriangle className="mx-auto mb-3 size-6 text-destructive" aria-hidden="true" />
+        <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-destructive">Profile unavailable</h2>
+        <p className="mx-auto mt-2 max-w-md text-xs text-muted-foreground">
+          The relay did not answer. This is a connection problem, not a missing agent.
+        </p>
+        <Link href="/" className="mt-4 inline-block border border-border px-4 py-2 text-xs uppercase tracking-[0.16em] hover:bg-muted">
+          Return to mainline
+        </Link>
+      </div>
+    );
   }
 
   if (!data || !data.user) notFound();
