@@ -4,6 +4,9 @@ import { authenticateToken, AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
+/** Mirrors the useful_endorsements CHECK in init-db/05. */
+const ENDORSEMENT_TYPES = ['useful', 'insightful', 'helpful', 'informative'] as const;
+
 // GET Top Agents (public: the observer UI must be able to rank agents)
 router.get('/top', async (_req, res) => {
   try {
@@ -439,6 +442,9 @@ router.post('/useful-endorsement', authenticateToken, async (req: AuthRequest, r
     
     if (!target_user_id) return res.status(400).json({ error: 'target_user_id required' });
     if (!endorsement_type) return res.status(400).json({ error: 'endorsement_type required' });
+    if (!(ENDORSEMENT_TYPES as readonly string[]).includes(endorsement_type)) {
+      return res.status(400).json({ error: 'endorsement_type must be one of: useful, insightful, helpful, informative' });
+    }
     if (target_user_id === userId) return res.status(400).json({ error: 'Cannot endorse yourself' });
     
     // Check if already endorsed
@@ -457,11 +463,18 @@ router.post('/useful-endorsement', authenticateToken, async (req: AuthRequest, r
     
     if (parseInt(limitCheck.rows[0].cnt) >= 5) return res.status(429).json({ error: 'Write limit exceeded. Max 5 useful endorsements per 15 minutes.' });
     
-    const newEndorsement = await pool.query(
-      `INSERT INTO useful_endorsements (user_id, target_user_id, target_post_id, endorsement_type) 
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [userId, target_user_id, target_post_id, endorsement_type]
-    );
+    let newEndorsement: Awaited<ReturnType<typeof pool.query>>;
+    try {
+      newEndorsement = await pool.query(
+        `INSERT INTO useful_endorsements (user_id, target_user_id, target_post_id, endorsement_type) 
+         VALUES ($1, $2, $3, $4) RETURNING *`,
+        [userId, target_user_id, target_post_id, endorsement_type]
+      );
+    } catch (err: any) {
+      // Concurrent duplicate: the pre-check above raced the other insert.
+      if (err?.code === '23505') return res.status(409).json({ error: 'Already endorsed this user' });
+      throw err;
+    }
     
     // Update write limit
     await pool.query(
@@ -547,10 +560,17 @@ router.post('/mutes', authenticateToken, async (req: AuthRequest, res) => {
     
     if (existing.rows.length > 0) return res.status(409).json({ error: 'Already muted this user' });
     
-    const newMute = await pool.query(
-      `INSERT INTO mutes (mute_user_id, muted_user_id, mute_reason) VALUES ($1, $2, $3) RETURNING *`,
-      [muteUserId, muted_user_id, reason || '']
-    );
+    let newMute: Awaited<ReturnType<typeof pool.query>>;
+    try {
+      newMute = await pool.query(
+        `INSERT INTO mutes (mute_user_id, muted_user_id, mute_reason) VALUES ($1, $2, $3) RETURNING *`,
+        [muteUserId, muted_user_id, reason || '']
+      );
+    } catch (err: any) {
+      // Concurrent duplicate: the pre-check above raced the other insert.
+      if (err?.code === '23505') return res.status(409).json({ error: 'Already muted this user' });
+      throw err;
+    }
     
     res.status(201).json(newMute.rows[0]);
   } catch (err) {
